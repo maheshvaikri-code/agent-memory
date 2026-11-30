@@ -374,6 +374,7 @@ def test_no_task_text_repeats_the_old_splits(tasks):
            if t.task.strip()}
     mine = {t.task.strip().lower() for t in tasks if t.task.strip()}
     assert not old & mine
+```
 
 - [ ] **Step 7: Run the structure checks (no data yet, so they skip) and write `tests/eval/bench2/AUTHORING.md`**
 
