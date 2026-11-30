@@ -21,7 +21,7 @@ It succeeds when the fresh split exists, locked and baselined (phase A, always m
 
 ## 3. Phase A: the fresh split
 
-- **Content.** Three new worlds, in domains none of `saas`, `pipeline` and `mobile` covers, each with at least 60 records (the old worlds hold about 40, which kept document frequency uninformative). About 200 tasks in total, roughly a third of them empty (no record is useful), matching the old mix. The fresh split is a test split only; trials use the old dev split (section 5).
+- **Content.** Three new worlds, in domains none of `saas`, `pipeline` and `mobile` covers, each of the same shape as the old three (80 to 110 records, 12 to 25 files, at least 12 record kinds, at least six superseded or retracted records), so that the shape tests of `tests/eval/test_bench_data.py` apply to them unchanged. 62 to 72 tasks per world, about 200 in total, 28% to 40% of them empty (no record is useful), matching the old mix. The fresh split is a test split only; trials use the old dev split (section 5).
 - **Authorship.** Fresh subagents write each world and its tasks. They receive `tests/eval/bench/AUTHORING.md` and `KINDS` in `src/agent_memory/record.py` and nothing else: no retrieval code, no benchmark results, no old tasks. A separate reviewer subagent checks the labels (which records a task needs, which tasks are empty) against the worlds, again without retrieval code.
 - **Location and lock.** `tests/eval/bench2/` (worlds, tasks, a checksum file, results). It reuses `build.py`, `judge.py`, `stats.py` and `model.py` from `tests/eval/bench/` unchanged; those files and the old split keep their existing checksums, and a test fails if any of them changes. The new split is committed on its own, a checksum test fails if it changes afterwards, and it is not part of the default `pytest` run (a separate command runs it, as for the old split).
 - **Baseline.** The unchanged retriever is run on the fresh split once, and the figures (recall, leaks, noise tokens per task, clean-abstain with 95% intervals, latency) are recorded. Nothing in the retriever is changed in response to them.
@@ -35,7 +35,7 @@ It succeeds when the fresh split exists, locked and baselined (phase A, always m
   2. When no non-exempt candidate scores at or above `tau_top`, none of them is returned (abstention). Exempt items are still returned.
   3. Optionally, candidates with strong lexical evidence (two or more concepts, or in scope) are exempt from rule 1. Whether this helps is a dev trial (section 5).
 - **Failure behaviour.** Like the existing semantic channel, a confirmer that cannot load or raises must never fail a recall: the recall proceeds unfiltered and logs one warning.
-- **Optional extra.** The model library is imported only when a confirmer is created; the default path imports nothing new and pays nothing. A new extra `confirm` lists the dependency; its version floor is taken from the installed version when the plan is written. The config field is off by default and is wired through `resolve_config` like the other optional channels (names fixed in the plan). The model loads lazily on first use.
+- **Optional extra.** The model library is imported only when a confirmer is created; the default path imports nothing new and pays nothing. A new extra `confirm` lists the dependency; its version floor is taken from the installed version when the plan is written. The confirmer is attached in code, through `AgentMemory.attach_confirmer(confirmer)`, which mirrors the existing `attach_semantic`; nothing is attached by default. This round adds no service, server, command-line or environment setting for it (the existing optional channel has none either), so every shipped surface behaves as today. The model loads lazily on first use.
 - **Pinned model.** `cross-encoder/ms-marco-MiniLM-L-6-v2`, because it is small and recall latency matters. `BAAI/bge-reranker-base` is measured on dev as a size comparison only; switching the pinned model to a heavier one is the user's decision, not a trial outcome.
 
 ## 5. Protocol
@@ -83,4 +83,4 @@ Stretch figures, reported and not pass or fail: the old targets of a 50% noise c
 
 ## 10. Out of scope
 
-Making the confirmer a default; changing lexical retrieval or the stored data; the other cached models beyond the dev size comparison; ranking changes (the confirmer only filters); real user stores; the shipped service and server surfaces beyond the config field.
+Making the confirmer a default; changing lexical retrieval or the stored data; the other cached models beyond the dev size comparison; ranking changes (the confirmer only filters); real user stores; any service, server, command-line or environment setting for the confirmer.
