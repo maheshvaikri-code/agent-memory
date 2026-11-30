@@ -19,7 +19,7 @@ Per world (computed from the saved run):
 
 | world      | tasks | empty | must-include recall | noise records/task | noise tokens/task | leaks |
 |------------|------:|------:|---------------------|-------------------:|------------------:|------:|
-| embedded   |    69 |    25 | 0.9625 (77/80)      |               20.3 |            1094.5 |     0 |
+| embedded   |    69 |    25 | 0.9625 (77/80)      |               20.3 |            1093.9 |     0 |
 | gameserver |    71 |    25 | 0.9841 (62/63)      |               22.0 |            1281.3 |     0 |
 | compiler   |    65 |    23 | 0.9107 (51/56)      |               20.4 |            1321.3 |     0 |
 | total      |   205 |    73 | 0.9548 (190/199)    |               20.9 |            1230.9 |     0 |
@@ -29,6 +29,10 @@ still returned records (at least 4, 18.6 on average).
 
 The runner reports the figures as they are; the run was made once and nothing was
 re-run. No retriever code was changed in response to these figures.
+
+The spec lists latency among the baseline figures; the unconfirmed retriever's recall
+latency is not recorded here and is measured in Phase B on the dev split (trials harness,
+baseline_median_ms / baseline_p95_ms), alongside the confirmer's.
 
 ## Label review
 
