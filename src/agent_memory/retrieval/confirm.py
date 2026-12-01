@@ -7,6 +7,7 @@ rule; `Retriever.recall` applies it. Nothing here imports a model library.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
@@ -53,3 +54,41 @@ class CachedConfirmer(Confirmer):
             for text, score in zip(missing, self.inner.scores(task, missing)):
                 self.cache[(task, text)] = float(score)
         return [self.cache[(task, t)] for t in texts]
+
+
+MODEL_NAME = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+
+class CrossEncoderConfirmer(Confirmer):
+    """A sentence-transformers cross-encoder as a confirmer (the optional extra `confirm`).
+
+    `scores` returns the model's raw logits. The model loads on the first call, so constructing the
+    confirmer, and importing this module, import no model library. Offline use is the caller's
+    choice (set HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE before the first call)."""
+
+    def __init__(self, model_name: str = MODEL_NAME, device: str = "cpu", batch_size: int = 32):
+        self.model_name, self.device, self.batch_size = model_name, device, batch_size
+        self._model = None
+        self.load_seconds = 0.0
+
+    def _load(self) -> None:
+        started = time.perf_counter()
+        from sentence_transformers import CrossEncoder       # optional extra: confirm
+        self._model = CrossEncoder(self.model_name, device=self.device)
+        self.load_seconds = time.perf_counter() - started
+
+    def scores(self, task: str, texts: Sequence[str]) -> List[float]:
+        if not texts:
+            return []
+        if self._model is None:
+            self._load()
+        pairs = [(task, text) for text in texts]
+        return [float(v) for v in self._predict(pairs)]
+
+    def _predict(self, pairs):
+        # sentence-transformers 5.x: `predict(..., activation_fn=...)` overrides the model's own
+        # activation, so an identity returns the pre-activation logits even for a model whose
+        # default would be a sigmoid.
+        import torch
+        return self._model.predict(pairs, batch_size=self.batch_size,
+                                   activation_fn=torch.nn.Identity(), show_progress_bar=False)
