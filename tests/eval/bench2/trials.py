@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-from agent_memory.retrieval.confirm import CachedConfirmer, CrossEncoderConfirmer, Policy
+from agent_memory.retrieval.confirm import CachedConfirmer, Confirmer, CrossEncoderConfirmer, Policy
 from tests.eval.bench import judge, model
 from tests.eval.bench.build import build_world
 
@@ -124,6 +124,11 @@ def sweep(confirmer, tasks=None, built=None) -> Tuple[List[Dict[str, Any]], Dict
     rows = []
     for policy in settings():
         result = run_dev(tasks, built, cached, policy)
+        if not rows and not cached.cache:
+            # The retriever fails open when a confirmer raises, so a model that did not load would
+            # otherwise give 96 rows that silently equal the baseline. Nothing was scored: stop.
+            raise RuntimeError("the confirmer scored nothing in the first confirmed run and probably "
+                               "failed to load; the rows would just repeat the unchanged retriever")
         rows.append(dict(policy=dataclasses.asdict(policy), **result))
     return rows, baseline
 
@@ -131,6 +136,18 @@ def sweep(confirmer, tasks=None, built=None) -> Tuple[List[Dict[str, Any]], Dict
 def _p95(values: List[float]) -> float:
     ordered = sorted(values)
     return ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
+
+
+class _Counting(Confirmer):
+    """Passes scores through and counts the batches that really returned scores."""
+
+    def __init__(self, inner: Confirmer):
+        self.inner, self.scored = inner, 0
+
+    def scores(self, task, texts):
+        out = self.inner.scores(task, texts)
+        self.scored += 1
+        return out
 
 
 def latency(confirmer, policy, tasks, built) -> Dict[str, float]:
@@ -156,7 +173,11 @@ def latency(confirmer, policy, tasks, built) -> Dict[str, float]:
         return out
 
     base = timings(None, None)
-    conf = timings(confirmer, policy)
+    counting = _Counting(confirmer)
+    conf = timings(counting, policy)
+    if tasks and counting.scored == 0:
+        raise RuntimeError("the confirmer scored nothing in the confirmed timings and probably failed "
+                           "to load; the confirmed latency would only be the unchanged retriever's")
     return dict(median_ms=statistics.median(conf), p95_ms=_p95(conf),
                 baseline_median_ms=statistics.median(base), baseline_p95_ms=_p95(base),
                 load_seconds=load_seconds)
@@ -187,6 +208,16 @@ def format_baseline(baseline: Dict[str, Any]) -> str:
     return (f"{'baseline (no confirmer)':<31}{baseline['hits']}/{baseline['total']:<6} "
             f"{baseline['noise_tokens']:<15.1f} {baseline['clean']}/{baseline['empty']:<10} "
             f"{baseline['leaks']:<6} -")
+
+
+def _local_model(name: str) -> str:
+    """The cached snapshot directory of `name`, so an offline run makes no hub API call; the name
+    itself when it is not cached (the load then fails loudly, see main)."""
+    try:
+        from huggingface_hub import snapshot_download
+        return snapshot_download(name, local_files_only=True)
+    except Exception:
+        return name
 
 
 class UsageError(Exception):
@@ -222,7 +253,8 @@ def main(argv=None) -> int:
 
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
-    confirmer = CrossEncoderConfirmer(MODELS[name])
+    confirmer = CrossEncoderConfirmer(_local_model(MODELS[name]))
+    confirmer._load()          # a load error surfaces here, before any recall can fail open on it
     out: List[str] = []
     with dev_worlds() as (tasks, built):
         out.append(f"split {SPLIT}: {len(tasks)} tasks, model {name} ({MODELS[name]})")
@@ -230,7 +262,7 @@ def main(argv=None) -> int:
         chosen = select(rows, baseline) if name == "minilm" else None
         timing = None
         if chosen is not None:
-            timing = latency(CrossEncoderConfirmer(MODELS[name]), Policy(**chosen["policy"]), tasks, built)
+            timing = latency(CrossEncoderConfirmer(_local_model(MODELS[name])), Policy(**chosen["policy"]), tasks, built)
     out += ["", HEADER] + [format_row(r, baseline) for r in rows] + ["", format_baseline(baseline)]
     if name == "minilm":
         if chosen is None:
