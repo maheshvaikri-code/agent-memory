@@ -207,7 +207,7 @@ Not a chosen setting: the latency pass ran on the only eligible setting, which r
 | unconfirmed recall | 7.9 | 12.8 |
 | confirmed (scored) recall | 219.3 | 448.8 |
 
-Model load time: 0.11 s (from the local cache). Timings are per dev recall (111 recalls each, one pass, model warm).
+Model load time: the first (cold) load from the local cache took 22.4 s for MiniLM-L6 (24.0 s for bge-reranker-base), the top-level `load_seconds` of the saved runs; the 0.11 s that the latency pass recorded was a warm re-load. Timings are per dev recall (111 recalls each, one pass, model warm).
 
 ### bge-reranker-base (BAAI/bge-reranker-base), informational
 
@@ -340,3 +340,22 @@ Full grid:
 | 4 | 4 | True | 20/160 | 63.4 | 94.4% | 37/37 | 0 | 138 |
 
 These are dev numbers, tuned against, and optimistic; they say nothing certain about how the confirmer behaves on the fresh split.
+
+## Confirmed run
+
+The confirmer was not run on the fresh split. The pre-registered selection (see "Dev trials", "Decision", and `tests/eval/bench2/chosen.json`, `chosen: false`) found no setting that removes noise without losing dev records the unchanged retriever kept: only the two settings that remove nothing (tau -100, no tau_top gate) were eligible, and a setting that removes nothing cannot meet the 30% noise-cut bar. Per section 5 of the spec, when no setting qualifies the fresh split is not run with the confirmer.
+
+The fresh split therefore still has only the unchanged-retriever baseline recorded above (190/199 must-include, clean-abstain 0/73, 1230.9 noise tokens per task, 0 leaks). There is no confirmed fresh-split figure of any kind, and none is implied. The bar of spec section 6 was not evaluated on the fresh split: it was neither passed nor failed there.
+
+| # | Bar rule | Status |
+|---|---|---|
+| 1 | Leaks stay 0 | not run |
+| 2 | Recall holds against the baseline's interval | not run |
+| 3 | Default path unchanged | checked without the run: passes (spec section 11) |
+| 4 | Nothing existing moves | checked without the run: passes (spec section 11) |
+| 5 | Noise tokens per task fall by at least 30% | not run |
+| 6 | Clean-abstain at least 0.30 and above the baseline's interval | not run |
+
+The stretch figures (50% noise cut, clean-abstain 0.80) were not run either.
+
+The dev figures that were measured are in "Dev trials" and are tuned against and optimistic. Against the dev baseline (158/160 must-include, 1139.4 noise tokens per task, clean-abstain 0/37): the zero-loss setting cuts 0.0%; the lowest-loss setting that does cut noise loses 11 records for a 58.4% cut with MiniLM-L6 and 4 records for a 36.0% cut with bge-reranker-base. Latency was measured on dev only, on the no-op setting (median 219.3 ms against 7.9 ms unconfirmed, MiniLM-L6).
