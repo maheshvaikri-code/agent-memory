@@ -16,6 +16,7 @@ from ..record import (BACKGROUND, GUARDRAIL, GUIDANCE, KINDS, RESOLVED_FIELD, SE
                       MemoryRecord, NodeRef)
 from .budget import TokenCounter
 from .channels import graph_neighbours, scope_scores
+from .confirm import Confirmer, Policy, decide
 from .lexical import BM25
 from .render import HEADERS, render, render_item
 from .tokenize import _WORD, compound_tokens, token_set, tokenize, tokens_for
@@ -253,24 +254,29 @@ class _Ranking:
     """Ranked, de-duplicated refs. Items are built on demand, so a recall over thousands
     of survivors only allocates the items its packing loop actually looks at."""
 
-    def __init__(self, refs: List[NodeRef], build: Callable[[NodeRef], ScoredMemory]):
+    def __init__(self, refs: List[NodeRef], build: Callable[[NodeRef], ScoredMemory],
+                 strong: Optional[Callable[[NodeRef], bool]] = None):
         self.refs = refs
         self.item = build
+        self.strong = strong or (lambda ref: False)
 
 
 class Retriever:
     def __init__(self, graph, repo_root: Optional[str] = None,
                  counter: Optional[TokenCounter] = None, semantic=None,
-                 sink: Optional[Callable[[RecallEvent], None]] = None):
+                 sink: Optional[Callable[[RecallEvent], None]] = None,
+                 confirmer: Optional[Confirmer] = None, policy: Optional[Policy] = None):
         self.graph = graph
         self.repo_root = repo_root
         self.counter = counter or TokenCounter.heuristic()
         self.semantic = semantic
         self.sink = sink
+        self.confirmer, self.confirm_policy = confirmer, policy
         # The writer's current session id; AgentMemory binds it. Its open items are carried.
         self.current_session: Callable[[], str] = lambda: ""
         self._semantic_warned = False
         self._sink_warned = False
+        self._confirm_warned = False
         # ref -> (snapshot of the node's properties, their types, record). Decoding is the main
         # per-recall cost at thousands of records; comparing with the snapshot catches every
         # change to the node, whoever makes it, so no write path has to invalidate anything.
@@ -457,7 +463,36 @@ class Retriever:
                                 self._why(rec, matched, scope.get(ref), ref in semantic,
                                           linked.get(ref)), matched)
 
-        return _Ranking([order[i] for i in kept], build)
+        def strong(ref: NodeRef) -> bool:
+            return scope.get(ref, 0.0) >= SCOPE_FLOOR or _concepts(hits.get(ref, _NONE), words) >= 2
+
+        return _Ranking([order[i] for i in kept], build, strong)
+
+    def _confirmed(self, ranking: "_Ranking", query: str,
+                   cands: Dict[NodeRef, MemoryRecord]) -> "_Ranking":
+        """Drops the ranked candidates the confirmer does not confirm. With no confirmer, with no
+        task text, or when the confirmer fails, the ranking comes back as it is."""
+        policy = self.confirm_policy
+        if self.confirmer is None or policy is None or not ranking.refs or not query.strip():
+            return ranking
+        scored = [ref for ref in ranking.refs
+                  if not (cands[ref].priority == "must" and cands[ref].scope == ["*"])]
+        if not scored:
+            return ranking
+        try:
+            values = [float(v) for v in self.confirmer.scores(query, [cands[ref].text for ref in scored])]
+            if len(values) != len(scored):
+                raise ValueError(f"{len(values)} scores for {len(scored)} candidates")
+        except Exception as exc:     # the confirmer is optional; never fail a recall on it
+            if not self._confirm_warned:
+                log.warning("confirmer failed and was skipped: %s", exc)
+                self._confirm_warned = True
+            return ranking
+        scores = dict(zip(scored, values))
+        strong = {ref for ref in scored if ranking.strong(ref)} if policy.exempt_strong else set()
+        keep = decide(policy, scores, strong)
+        return _Ranking([ref for ref in ranking.refs if ref not in scores or ref in keep],
+                        ranking.item, ranking.strong)
 
     @staticmethod
     def _why(rec: MemoryRecord, matched, scope_score, semantic: bool, seed) -> str:
@@ -615,6 +650,7 @@ class Retriever:
         query = " ".join([task or ""] + list(symbols or []))
         cands = self._candidates(kinds)     # read once per recall
         ranking = self._rank(query, files, kinds, cands=cands)
+        ranking = self._confirmed(ranking, query, cands)
         ranked_refs = set(ranking.refs)
         if always_on is None:
             always_on = kinds is None

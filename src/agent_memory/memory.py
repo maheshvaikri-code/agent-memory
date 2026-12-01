@@ -297,6 +297,13 @@ class AgentMemory:
         objects with `.node_ref` and `.score`; GraphEmbeddedMemory qualifies."""
         self._retriever.semantic = searcher
 
+    def attach_confirmer(self, confirmer, policy) -> None:
+        """Add an optional relevance confirmer (see retrieval/confirm.py): after ranking, recall drops
+        the candidates `policy` does not keep, judged by `confirmer.scores(task, texts)`. Pass
+        `None, None` to remove it. Nothing is attached by default."""
+        self._retriever.confirmer = confirmer
+        self._retriever.confirm_policy = policy
+
     @transactional
     def remember(self, kind: str, fields: Dict[str, Any], **kw) -> WriteResult:
         """Record a memory. See MemoryWriter.add for keyword arguments."""
