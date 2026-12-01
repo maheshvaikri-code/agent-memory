@@ -46,9 +46,10 @@ def loaded(request):
         os.environ["TRANSFORMERS_OFFLINE"] = "1"
         confirmer = CrossEncoderConfirmer()
         try:
-            confirmer.scores("warm up", ["x"])
-        except Exception as exc:      # the model is not in the local cache
+            confirmer._load()
+        except Exception as exc:      # only a failure to LOAD the model (not in the local cache) skips
             pytest.skip(f"model not available offline: {exc}")
+        confirmer.scores("warm up", ["x"])      # outside the try: a real _predict bug must fail, not skip
     return confirmer
 
 

@@ -64,7 +64,8 @@ class CrossEncoderConfirmer(Confirmer):
 
     `scores` returns the model's raw logits. The model loads on the first call, so constructing the
     confirmer, and importing this module, import no model library. Offline use is the caller's
-    choice (set HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE before the first call)."""
+    choice (set HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE before the first call). `scores` expects a
+    single-label model (one logit per pair), as the default model is."""
 
     def __init__(self, model_name: str = MODEL_NAME, device: str = "cpu", batch_size: int = 32):
         self.model_name, self.device, self.batch_size = model_name, device, batch_size
@@ -86,6 +87,7 @@ class CrossEncoderConfirmer(Confirmer):
         return [float(v) for v in self._predict(pairs)]
 
     def _predict(self, pairs):
+        # The extra requires sentence-transformers>=4.0.2 because of `activation_fn`.
         # sentence-transformers 5.x: `predict(..., activation_fn=...)` overrides the model's own
         # activation, so an identity returns the pre-activation logits even for a model whose
         # default would be a sigmoid.

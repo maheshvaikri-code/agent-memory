@@ -55,7 +55,7 @@ graph-embeddings = [
     "ison-graph-embeddings>=1.0.0",
 ]
 confirm = [
-    "sentence-transformers>=3.0",
+    "sentence-transformers>=4.0.2",
 ]
 mcp = [
     "mcp>=1.25,<2; python_version >= '3.10'",
