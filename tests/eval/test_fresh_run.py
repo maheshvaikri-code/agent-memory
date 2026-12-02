@@ -67,11 +67,57 @@ def test_save_refuses_to_overwrite_an_existing_run(tiny, monkeypatch, capsys):
     assert (data.RUNS / "test-baseline.json").read_text(encoding="utf-8") == "{}"
 
 
-def test_save_writes_a_run_file(tiny, monkeypatch, capsys):
-    monkeypatch.setattr(run, "run_split", lambda: [])
+def test_save_writes_a_run_file(tiny, capsys):
     assert run.main(["--label", "x", "--save"]) == 0
     saved = json.loads((data.RUNS / "test-x.json").read_text(encoding="utf-8"))
-    assert saved["label"] == "x" and saved["summary"]["tasks"] == 0 and saved["tasks"] == []
+    assert saved["label"] == "x" and saved["summary"]["tasks"] == 2 and len(saved["tasks"]) == 2
+
+
+def test_force_replaces_an_existing_run(tiny, capsys):
+    data.RUNS.mkdir()
+    (data.RUNS / "test-x.json").write_text("{}", encoding="utf-8")
+    assert run.main(["--label", "x", "--save", "--force"]) == 0
+    assert json.loads((data.RUNS / "test-x.json").read_text(encoding="utf-8"))["label"] == "x"
+
+
+def test_save_refuses_a_run_with_no_tasks(tiny, monkeypatch, capsys):
+    monkeypatch.setattr(run, "run_split", lambda: [])
+    assert run.main(["--label", "x", "--save"]) == 2
+    assert "no tasks" in capsys.readouterr().err
+    assert not (data.RUNS / "test-x.json").exists()
+
+
+@pytest.mark.parametrize("label", ["../escape", "a/b", "a b", "", "x.json", "a\\b", "x\n"])
+def test_a_label_that_could_leave_the_runs_directory_is_rejected(tiny, label, capsys):
+    assert run.main(["--label", label, "--save"]) == 2
+    assert "bad label" in capsys.readouterr().err
+    assert not data.RUNS.exists()
+
+
+def test_a_stray_positional_argument_exits_2(tiny, capsys):
+    assert run.main(["baseline", "--save"]) == 2
+    assert "unexpected argument" in capsys.readouterr().err
+
+
+def test_a_missing_label_value_exits_2(tiny, capsys):
+    assert run.main(["--label"]) == 2
+    assert run.main(["--label", "--save"]) == 2
+
+
+def test_the_world_is_closed_even_when_a_recall_raises(tiny, monkeypatch):
+    closed = []
+    real = run.build_world
+
+    def spy(world, root):
+        built = real(world, root)
+        built.memory.close = lambda: closed.append(True)
+        built.service.recall = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+        return built
+
+    monkeypatch.setattr(run, "build_world", spy)
+    with pytest.raises(RuntimeError):
+        run.run_split()
+    assert closed == [True]
 
 
 def test_unknown_option_exits_2(capsys):
