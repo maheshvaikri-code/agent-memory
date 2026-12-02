@@ -1,0 +1,4 @@
+{
+ "chosen": false,
+ "reason": "no setting that removes noise kept every dev record the unchanged retriever kept: the only settings eligible under the pre-registered rule (zero leaks, no record lost) were the two that remove nothing (tau -100, no tau_top gate, exempt_strong False or True), which cannot meet the 30% noise-cut bar"
+}
