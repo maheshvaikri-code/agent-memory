@@ -84,3 +84,30 @@ Stretch figures, reported and not pass or fail: the old targets of a 50% noise c
 ## 10. Out of scope
 
 Making the confirmer a default; changing lexical retrieval or the stored data; the other cached models beyond the dev size comparison; ranking changes (the confirmer only filters); real user stores; any service, server, command-line or environment setting for the confirmer.
+
+## 11. Results
+
+The confirmer was not run on the fresh locked split, so rules 1, 2, 5 and 6 are not evaluated. The pre-registered selection of section 5 ran on the dev split only and chose no setting (`tests/eval/bench2/chosen.json`, `chosen: false`); section 5 says the fresh split is not run with the confirmer in that case. The fresh split has only the phase A baseline of the unchanged retriever (190/199 must-include, clean-abstain 0/73, 1230.9 noise tokens per task, 0 leaks). Full dev tables and the decision are in `tests/eval/bench2/RESULTS.md`.
+
+| # | Rule | Result | Figures |
+|---|---|---|---|
+| 1 | Leaks stay 0 | not evaluated: no setting qualified for the fresh run | none on the fresh split (0 leaks in every dev row, which is not the bar's measurement) |
+| 2 | Recall holds against the baseline's 95% interval | not evaluated: no setting qualified for the fresh run | none on the fresh split |
+| 3 | Default path unchanged | PASS (checked without the run) | suite 1293 passed, 7 skipped, 8 deselected, including `test_recall_latency_guard`; scorecard unchanged: must-include recall 1.00 (30/30), leaks 0, abstention 1.00 (12/12), held-out abstention 0.38 (6/16); `tests/test_confirm_model.py::test_importing_the_confirm_module_imports_no_model_library` passes, and a fresh process that imports `agent_memory`, `agent_memory.retrieval.retriever` and `agent_memory.retrieval.confirm` loads no `torch`, `sentence_transformers` or `transformers` |
+| 4 | Nothing existing moves | PASS (checked without the run) | `git diff --stat main HEAD` over `tests/eval/bench/` and the locked bench2 files (`data.py`, `worlds/`, `tasks/`, the `*.sha256` files, `runs/test-baseline.json`) is empty; `tests/eval/test_bench_data.py` and `tests/eval/test_fresh_lock.py` pass |
+| 5 | Noise tokens per task fall by at least 30% | not evaluated: no setting qualified for the fresh run | none on the fresh split |
+| 6 | Clean-abstain at least 0.30, lower bound above the baseline's upper bound | not evaluated: no setting qualified for the fresh run | none on the fresh split |
+
+Files changed relative to `main` (rule 4); all of the source, test and harness files below live on the `experiment/recall-confirmer` branch, and only this spec, the plan line, `RESULTS.md`, `chosen.json` and the two saved runs are on `main`. Source: `src/agent_memory/retrieval/retriever.py` (the seam in `recall`), `src/agent_memory/memory.py` (`attach_confirmer`), the new `src/agent_memory/retrieval/confirm.py`, and the `confirm` extra in `pyproject.toml`. Tests: `tests/test_confirm_decide.py`, `tests/test_confirm_model.py`, `tests/test_confirm_recall.py`, `tests/eval/test_fresh_trials.py`. Dev harness and record: `tests/eval/bench2/trials.py`, `tests/eval/bench2/chosen.json`, the saved runs `tests/eval/bench2/runs/dev-confirm-minilm.json` and `dev-confirm-bge-base.json`, and `tests/eval/bench2/RESULTS.md` (extended with the dev trials and the confirmed-run record). Docs: this spec and one line of the plan (`docs/superpowers/plans/2026-11-29-recall-confirmer.md`, the extra's version floor). Nothing under `tests/eval/bench/` and none of the locked bench2 files changed.
+
+Dev findings that were measured (dev split of 111 tasks; tuned against and optimistic; not fresh-split results): the unchanged retriever scores 158/160 must-include, 1139.4 noise tokens per task and clean-abstain 0/37. Under the selection rule 2 of 96 settings were eligible, both with tau -100 and no tau_top gate, and both remove nothing (0.0% cut). Every setting that removes noise loses must-include records the unchanged retriever kept: the lowest-loss one loses 11 records for a 58.4% cut with MiniLM-L6 (clean-abstain 3/37) and 4 records for a 36.0% cut with bge-reranker-base (clean-abstain 0/37). Recall latency on the no-op setting is a median of 219.3 ms against 7.9 ms unconfirmed (MiniLM-L6, model warm); the first model load took 22.4 s (MiniLM-L6) and 24.0 s (bge-reranker-base).
+
+Reading. On dev, the cross-encoder scores did not separate the records a task needs from the noise cleanly enough for any setting to cut noise and keep every record the unchanged retriever kept: the settings that cut noise all lost records, and the zero-loss setting cut nothing. This is the same trade as the earlier cosine arm in section 2, at different loss and cut rates. Because the selection found no setting, the bar of section 6 was never measured on the fresh split, and the dev figures above say nothing certain about how a confirmer would behave there. The degenerate case was handled as follows: the rule's literal reading would select the no-op, which was recorded as `chosen: false` because a setting that removes nothing cannot meet the bar and the spec says no run follows when nothing qualifies. No rule was moved, and neither was the bar. Per section 7, PR B merges only if gates 1 to 4 and the improvement bar all hold; that was not shown, so the confirmer code stays off `main`, on the `experiment/recall-confirmer` branch, and this section makes no recommendation to merge it; that decision is the user's.
+
+What was not done:
+
+- The fresh-split run with the confirmer, so no fresh-split recall, leak, noise or clean-abstain figure exists for it.
+- The bar (rules 1, 2, 5 and 6) was not evaluated, and neither were the stretch figures (50% noise cut, clean-abstain 0.80).
+- The other cached models (`BAAI/bge-reranker-v2-m3`) were not trialled; only the pinned MiniLM-L6 and the bge-reranker-base size comparison were.
+- No larger grid was tried after seeing the dev results.
+- No rule, no threshold of the bar and no part of the selection rule was changed.

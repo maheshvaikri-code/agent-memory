@@ -1100,7 +1100,7 @@ class CrossEncoderConfirmer(Confirmer):
 
 ```toml
 confirm = [
-    "sentence-transformers>=3.0",
+    "sentence-transformers>=4.0.2",
 ]
 ```
 
